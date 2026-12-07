@@ -174,8 +174,8 @@ brew install btop-olivia
 ### Release binary (native arm64)
 
 ```sh
-curl -LO https://github.com/Shallowhvh/btop-olivia/releases/download/v1.0.0/btop-olivia-1.0.0-macos-arm64.tar.gz
-shasum -a 256 -c <(curl -sL https://github.com/Shallowhvh/btop-olivia/releases/download/v1.0.0/btop-olivia-1.0.0-macos-arm64.tar.gz.sha256)
+curl -LO https://github.com/Shallowhvh/btop-olivia/releases/download/olivia-v1.0.0/btop-olivia-1.0.0-macos-arm64.tar.gz
+shasum -a 256 -c <(curl -sL https://github.com/Shallowhvh/btop-olivia/releases/download/olivia-v1.0.0/btop-olivia-1.0.0-macos-arm64.tar.gz.sha256)
 tar xzf btop-olivia-1.0.0-macos-arm64.tar.gz
 sudo cp -R btop-olivia-1.0.0-macos-arm64/{bin,share} /usr/local/
 btop-olivia

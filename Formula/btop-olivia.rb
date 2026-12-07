@@ -4,7 +4,7 @@
 class BtopOlivia < Formula
   desc "Unofficial Olivia Rodrigo inspired fan edition of the btop++ resource monitor"
   homepage "https://github.com/Shallowhvh/btop-olivia"
-  url "https://github.com/Shallowhvh/btop-olivia/archive/refs/tags/v1.0.0.tar.gz"
+  url "https://github.com/Shallowhvh/btop-olivia/archive/refs/tags/olivia-v1.0.0.tar.gz"
   sha256 "SHA256_PLACEHOLDER"
   license "Apache-2.0"
   head "https://github.com/Shallowhvh/btop-olivia.git", branch: "main"
