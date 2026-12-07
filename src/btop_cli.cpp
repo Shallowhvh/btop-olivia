@@ -35,10 +35,11 @@ static constexpr auto RESET = "\033[0m"sv;
 
 static void version() noexcept {
 	if constexpr (GIT_COMMIT.empty()) {
-		fmt::println("btop version: {}{}{}", BOLD, Global::Version, RESET);
+		fmt::println("btop-olivia version: {}{}{} (based on btop++ {})", BOLD, Global::OliviaVersion, RESET, Global::Version);
 	} else {
-		fmt::println("btop version: {}{}+{}{}", BOLD, Global::Version, GIT_COMMIT, RESET);
+		fmt::println("btop-olivia version: {}{}+{}{} (based on btop++ {})", BOLD, Global::OliviaVersion, GIT_COMMIT, RESET, Global::Version);
 	}
+	fmt::println("An unofficial fan project. Not affiliated with or endorsed by Olivia Rodrigo, her labels or the btop++ authors.");
 }
 
 static void build_info() noexcept {
@@ -75,6 +76,24 @@ namespace Cli {
 				return std::unexpected { 0 };
 			}
 
+			if (arg == "--intro") {
+				cli.intro = true;
+				continue;
+			}
+			if (arg == "--minimal") {
+				cli.minimal = true;
+				continue;
+			}
+			if (arg == "--csv") {
+				// Optional argument: a path that does not start with '-'
+				if (auto next = std::next(it); next != args.end() and not next->starts_with("-")) {
+					cli.csv = std::make_optional(std::string { *next });
+					++it;
+				} else {
+					cli.csv = std::make_optional(std::string {});
+				}
+				continue;
+			}
 			if (arg == "-d" || arg == "--debug") {
 				cli.debug = true;
 				continue;
@@ -243,7 +262,7 @@ namespace Cli {
 	}
 
 	void usage() noexcept {
-		fmt::println("{0}Usage:{1} {2}btop{1} [OPTIONS]\n", BOLD_UNDERLINE, RESET, BOLD);
+		fmt::println("{0}Usage:{1} {2}btop-olivia{1} [OPTIONS]\n", BOLD_UNDERLINE, RESET, BOLD);
 	}
 
 	void help() noexcept {
@@ -260,6 +279,9 @@ namespace Cli {
 			"  {2}    --no-tty{1}            Force disable tty mode\n"
 			"  {2}-u, --update{1} <ms>       Set an initial update rate in milliseconds\n"
 			"  {2}    --default-config{1}    Print default config to standard output\n"
+			"  {2}    --csv{1} [file]        Log every reading to a CSV file for this session\n"
+			"  {2}    --intro{1}             Play the short animated intro\n"
+			"  {2}    --minimal{1}           Minimal mode: no decorative stars, hearts or butterflies\n"
 			"  {2}-h, --help{1}              Show this help message and exit\n"
 			"  {2}-V, --version{1}           Show a version message and exit (more with --version)\n",
 			BOLD_UNDERLINE, RESET, BOLD

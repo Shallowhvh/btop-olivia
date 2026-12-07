@@ -1,0 +1,83 @@
+name: Build
+
+# Build verification for btop-olivia: native ARM64 macOS (Make + CMake with unit tests)
+# and a Linux build to make sure the Olivia additions stay portable.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-arm64:
+    name: macOS arm64 (make)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build with Make
+        run: make -j"$(sysctl -n hw.ncpu)" VERBOSE=true
+
+      - name: Verify native arm64 binary
+        run: |
+          file bin/btop-olivia
+          file bin/btop-olivia | grep -q "arm64"
+          ./bin/btop-olivia --version
+
+      - name: Check theme palettes and contrast
+        run: python3 tools/olivia/gen_themes.py --check
+
+      - name: Verify generated themes are up to date
+        run: |
+          python3 tools/olivia/gen_themes.py
+          git diff --exit-code -- src/btop_olivia_themes.inc themes/olivia
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: btop-olivia-macos-arm64
+          path: bin/btop-olivia
+          if-no-files-found: error
+
+  macos-arm64-cmake:
+    name: macOS arm64 (cmake + tests)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build -j"$(sysctl -n hw.ncpu)"
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+  linux:
+    name: Linux x86_64 (make)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install compiler
+        run: sudo apt-get update -q && sudo apt-get install -y -q g++-14
+
+      - name: Build
+        run: make -j"$(nproc)" CXX=g++-14 VERBOSE=true
+
+      - name: Smoke test
+        run: ./bin/btop-olivia --version

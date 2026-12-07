@@ -21,6 +21,7 @@ tab-size = 4
 #include "btop_config.hpp"
 #include "btop_draw.hpp"
 #include "btop_log.hpp"
+#include "btop_olivia.hpp"
 #include "btop_shared.hpp"
 #include "btop_theme.hpp"
 #include "btop_tools.hpp"
@@ -175,6 +176,8 @@ namespace Menu {
 		{"Mouse 1", "Clicks buttons and selects in process list."},
 		{"Mouse scroll", "Scrolls any scrollable list/text under cursor."},
 		{"Esc, m", "Toggles main menu."},
+		{"shift + s", "Session statistics: min / avg / max. (btop-olivia)"},
+		{"shift + m", "Toggle minimal mode. (btop-olivia)"},
 		{"p", "Cycle view presets forwards."},
 		{"shift + p", "Cycle view presets backwards."},
 		{"1", "Toggle CPU box."},
@@ -216,8 +219,10 @@ namespace Menu {
 		{"Selected s", "Select or enter signal to send to process."},
 		{"Selected N", "Select new nice value for selected process."},
 		{"", " "},
-		{"", "For bug reporting and project updates, visit:"},
-		{"", "https://github.com/aristocratos/btop"},
+		{"", "btop-olivia is an unofficial fan edition of btop++,"},
+		{"", "not affiliated with Olivia Rodrigo or the btop++ authors."},
+		{"", "btop-olivia: https://github.com/Shallowhvh/btop-olivia"},
+		{"", "upstream btop++: https://github.com/aristocratos/btop"},
 	};
 
 	const vector<vector<vector<string>>> categories = {
@@ -225,20 +230,75 @@ namespace Menu {
 			{"color_theme",
 				"Set color theme.",
 				"",
-				"Choose from all theme files in (usually)",
-				"\"/usr/[local/]share/btop/themes\" and",
-				"\"~/.config/btop/themes\".",
+				"Builtin Olivia Edition themes:",
+				"\"guts\" (default), \"sour\", \"guts-spilled\",",
+				"\"vampire\", \"deja-vu\", \"favorite-crime\".",
 				"",
-				"\"Default\" for builtin default theme.",
-				"\"TTY\" for builtin 16-color theme.",
+				"Also all theme files in (usually)",
+				"\"/usr/[local/]share/btop-olivia/themes\"",
+				"and \"~/.config/btop-olivia/themes\".",
 				"",
-				"For theme updates see:",
-				"https://github.com/aristocratos/btop"},
+				"\"Default\" for the upstream default theme.",
+				"\"TTY\" for builtin 16-color theme."},
 			{"theme_background",
 				"If the theme set background should be shown.",
 				"",
 				"Set to False if you want terminal background",
 				"transparency."},
+			{"minimal_mode",
+				"Minimal mode. (btop-olivia)",
+				"",
+				"Removes all decorative elements: the stars,",
+				"hearts and butterflies, the star motifs on",
+				"box borders and around the clock and the",
+				"decorated banner.",
+				"",
+				"Shortcut: shift + m"},
+			{"startup_animation",
+				"Animated intro on startup. (btop-olivia)",
+				"",
+				"Plays a short (< 0.7 s) intro while the",
+				"first sample is collected in the",
+				"background. Any key skips it.",
+				"",
+				"Disabled in minimal mode and tty mode."},
+			{"adaptive_refresh",
+				"Battery-conscious refresh. (btop-olivia)",
+				"",
+				"While on battery the update interval is",
+				"raised to at least \"battery_update_ms\",",
+				"doubled again below 20% battery, and",
+				"doubled under heavy thermal pressure.",
+				"",
+				"The CPU box shows the interval in use and",
+				"why: \"bat\", \"low\" or \"hot\"."},
+			{"battery_update_ms",
+				"Interval on battery. (btop-olivia)",
+				"",
+				"Minimum update interval in milliseconds",
+				"while running on battery power when",
+				"adaptive refresh is enabled.",
+				"",
+				"Default: 3000 ms."},
+			{"csv_logging",
+				"CSV performance log. (btop-olivia)",
+				"",
+				"Writes every reading to a CSV file.",
+				"Unavailable readings are written as",
+				"empty fields, never as zero.",
+				"",
+				"Same as starting with --csv [file]."},
+			{"csv_log_file",
+				"CSV log path. (btop-olivia)",
+				"",
+				"Empty for the default location:",
+				"~/.config/btop-olivia/logs/",
+				"session-<date>-<time>.csv"},
+			{"csv_interval",
+				"CSV row interval. (btop-olivia)",
+				"",
+				"Seconds between rows in the CSV log.",
+				"0 writes a row on every update."},
 			{"truecolor",
 				"Sets if 24-bit truecolor should be used.",
 				"",
@@ -566,6 +626,18 @@ namespace Menu {
 				"\"/uptime\" in the formatting.",
 				"",
 				"True or False."},
+			{"show_apple_silicon",
+				"Apple Silicon details. (btop-olivia)",
+				"",
+				"Show performance / efficiency core usage,",
+				"cluster and GPU temperatures, power,",
+				"memory pressure, thermal pressure and",
+				"battery health in the CPU box.",
+				"",
+				"Values the hardware does not report",
+				"(or that would need root) show N/A.",
+				"",
+				"Rows are only shown if the box has room."},
 			{"show_cpu_watts",
 				"Shows the CPU power consumption in watts.",
 				"",
@@ -1244,15 +1316,16 @@ namespace Menu {
 			y = Term::height/2 - 10;
 			bg = Draw::banner_gen(y, 0, true);
 			if (not tty_mode) {
+				//? btop-olivia: menu colors follow the current theme's banner gradient
 				colors_selected = {
-					Theme::hex_to_color(Global::Banner_src.at(0).at(0)),
-					Theme::hex_to_color(Global::Banner_src.at(2).at(0)),
-					Theme::hex_to_color(Global::Banner_src.at(4).at(0))
+					Theme::g("banner").at(0),
+					Theme::g("banner").at(50),
+					Theme::g("banner").at(100)
 				};
 				colors_normal = {
-					Theme::hex_to_color("#CC"),
-					Theme::hex_to_color("#AA"),
-					Theme::hex_to_color("#80")
+					Theme::c("main_fg"),
+					Theme::c("graph_text"),
+					Theme::c("inactive_fg")
 				};
 			}
 		}
@@ -1524,7 +1597,7 @@ static int optionsMenu(const string& key) {
 					theme_refresh = true;
 					Config::set("tty_mode", Config::getB("force_tty"));
 				}
-				else if (is_in(option, "rounded_corners", "theme_background"))
+				else if (is_in(option, "rounded_corners", "theme_background", "minimal_mode"))
 					theme_refresh = true;
 				else if (option == "background_update") {
 					Runner::pause_output = false;
@@ -1807,6 +1880,71 @@ static int optionsMenu(const string& key) {
 		return (redraw ? Changed : retval);
 	}
 
+	//* btop-olivia: session statistics overlay (min / avg / max of every recorded reading)
+	static int sessionMenu(const string& key) {
+		static int y{}, x{}, height{}, page{}, pages{};
+		static vector<std::array<string, 5>> rows;
+		constexpr int box_width = 78;
+
+		if (bg.empty()) page = 0;
+		int retval = Changed;
+
+		if (redraw or key == "r") {
+			rows = Olivia::session_rows();
+			if (key == "r") redraw = true;
+		}
+		if (redraw) {
+			const int content = max(1, (int)rows.size());
+			y = max(1, Term::height / 2 - 4 - content / 2);
+			x = Term::width / 2 - box_width / 2;
+			height = min(Term::height - 7, content + 3);
+			pages = max(1, (int)ceil((double)content / max(1, height - 3)));
+			if (page >= pages) page = 0;
+			bg = Draw::banner_gen(y, 0, true);
+			bg += Draw::createBox(x, y + 6, box_width, height, Theme::c("hi_fg"), true, "session");
+			const auto elapsed = Olivia::session_seconds();
+			const string info = fmt::format(" session {} · csv {} · r refresh · esc close ",
+				sec_to_dhms(elapsed), Olivia::Csv::path().empty() ? "off" : "on");
+			bg += Mv::to(y + 6 + height - 1, x + 2) + Theme::c("hi_fg") + Symbols::title_left_down + Theme::c("graph_text") + info
+				+ Theme::c("hi_fg") + Symbols::title_right_down;
+		}
+		else if (is_in(key, "escape", "q", "S", "backspace", "space", "enter", "mouse_click")) {
+			return Closed;
+		}
+		else if (pages > 1 and is_in(key, "down", "j", "page_down", "tab", "mouse_scroll_down")) {
+			if (++page >= pages) page = 0;
+		}
+		else if (pages > 1 and is_in(key, "up", "k", "page_up", "shift_tab", "mouse_scroll_up")) {
+			if (--page < 0) page = pages - 1;
+		}
+		else if (key != "r") {
+			retval = NoChange;
+		}
+
+		if (retval == Changed) {
+			auto& out = Global::overlay;
+			out = bg;
+			int cy = y + 7;
+			out += Mv::to(cy++, x + 2) + Theme::c("title") + Fx::b + ljust("Reading", 22) + rjust("now", 13) + rjust("min", 13)
+				+ rjust("avg", 13) + rjust("max", 13) + Fx::ub;
+			if (rows.empty()) {
+				out += Mv::to(cy, x + 2) + Theme::c("inactive_fg") + "No samples yet.";
+			}
+			const int per_page = max(1, height - 3);
+			for (int i = page * per_page, c = 0; i < (int)rows.size() and c < per_page; i++, c++) {
+				const auto& r = rows[i];
+				out += Mv::to(cy++, x + 2) + Theme::c("main_fg") + ljust(r[0], 22) + Theme::c("title") + rjust(r[1], 13)
+					+ Theme::c("graph_text") + rjust(r[2], 13) + Theme::c("main_fg") + rjust(r[3], 13) + Theme::c("hi_fg") + rjust(r[4], 13);
+			}
+			if (pages > 1) {
+				out += Mv::to(y + 6, x + box_width - 16) + Theme::c("hi_fg") + Symbols::title_left + Theme::c("title")
+					+ fmt::format(" page {}/{} ", page + 1, pages) + Theme::c("hi_fg") + Symbols::title_right;
+			}
+			out += Fx::reset;
+		}
+		return (redraw ? Changed : retval);
+	}
+
 	static int reniceMenu(const string& key) {
 		static std::optional<int> s_pid;
 		static int x{};
@@ -1913,8 +2051,9 @@ static int optionsMenu(const string& key) {
 		ref(helpMenu),
 		ref(reniceMenu),
 		ref(mainMenu),
+		ref(sessionMenu),
 	};
-	bitset<8> menuMask;
+	bitset<16> menuMask;
 
 	void process(const std::string_view key) {
 		if (menuMask.none()) {

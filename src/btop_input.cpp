@@ -236,6 +236,18 @@ namespace Input {
 					Menu::show(Menu::Menus::Options);
 					return;
 				}
+				//? btop-olivia: session statistics and minimal mode
+				else if (key == "S") {
+					Menu::show(Menu::Menus::Session);
+					return;
+				}
+				else if (key == "M") {
+					atomic_wait(Runner::active);
+					Config::flip("minimal_mode");
+					Draw::banner_gen(0, 0, false, true);
+					Global::resized = true;
+					return;
+				}
 				else if (key.size() == 1 and isint(key)) {
 					auto intKey = std::atoi(key.data());
 				#ifdef GPU_SUPPORT

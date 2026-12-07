@@ -32,6 +32,12 @@ namespace Cli {
 		std::optional<stdfs::path> themes_dir;
 		// The initial refresh rate
 		std::optional<std::uint32_t> updates;
+		// btop-olivia: play the intro animation once
+		bool intro {};
+		// btop-olivia: minimal mode without decorations for this session
+		bool minimal {};
+		// btop-olivia: CSV performance log for this session (empty string: default path)
+		std::optional<std::string> csv;
 	};
 
 	using Result = std::expected<Cli, std::int32_t>;

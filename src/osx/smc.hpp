@@ -25,6 +25,8 @@ tab-size = 4
 #include <IOKit/ps/IOPowerSources.h>
 
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #define VERSION "0.01"
 
@@ -104,10 +106,18 @@ namespace Cpu {
 
 		long long getTemp(int core);
 
+		//? btop-olivia: generic float key access used for Apple Silicon power and temperature sensors
+		bool readFloat(const char *key, float &out);
+		std::vector<std::string> keysWithPrefix(const std::string &prefix, const char *type = "flt ");
+
 	   private:
 		kern_return_t SMCReadKey(UInt32Char_t key, SMCVal_t *val);
 		long long getSMCTemp(char *key);
 		kern_return_t SMCCall(int index, SMCKeyData_t *inputStructure, SMCKeyData_t *outputStructure);
+
+		//? btop-olivia: cached key info (data size + type) so repeated reads need a single SMC call
+		struct KeyInfoCache { UInt32 key; UInt32 size; UInt32 type; };
+		std::vector<KeyInfoCache> key_info_cache;
 
 		io_connect_t conn;
 		kern_return_t result;

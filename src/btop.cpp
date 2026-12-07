@@ -62,6 +62,10 @@ tab-size = 4
 
 #include "btop_cli.hpp"
 #include "btop_config.hpp"
+#include "btop_olivia.hpp"
+#if defined(__APPLE__)
+#include "osx/apple_silicon.hpp"
+#endif
 #include "btop_draw.hpp"
 #include "btop_input.hpp"
 #include "btop_log.hpp"
@@ -95,6 +99,7 @@ namespace Global {
 		{"#000000", "╚═════╝    ╚═╝    ╚═════╝ ╚═╝"},
 	};
 	const string Version = "1.4.8";
+	const string OliviaVersion = "1.0.0";
 
 	int coreCount;
 	string overlay;
@@ -238,6 +243,7 @@ void clean_quit(int sig) {
 	if (Config::getB("save_config_on_exit")) {
 		Config::write();
 	}
+	Olivia::Csv::stop();
 
 	if (Term::initialized) {
 		Input::clear();
@@ -525,6 +531,9 @@ namespace Runner {
 					if (Global::debug) debug_timer("gpu", collect_begin);
 					gpus = Gpu::collect(conf.no_update);
 					if (Global::debug) debug_timer("gpu", collect_done);
+					if (not conf.no_update and not gpus.empty() and gpus[0].supported_functions.gpu_utilization
+						and not gpus[0].gpu_percent.at("gpu-totals").empty())
+						Olivia::record("gpu_usage", static_cast<double>(gpus[0].gpu_percent.at("gpu-totals").back()));
 				}
 				auto& gpus_ref = gpus;
 #endif // GPU_SUPPORT
@@ -536,6 +545,37 @@ namespace Runner {
 
 						//? Start collect
 						auto cpu = Cpu::collect(conf.no_update);
+
+						//? btop-olivia: session statistics, Apple Silicon extras and adaptive refresh state
+						if (not conf.no_update) {
+							if (not cpu.cpu_percent.at("total").empty())
+								Olivia::record("cpu_total", static_cast<double>(cpu.cpu_percent.at("total").back()));
+							if (Cpu::got_sensors and Config::getB("check_temp") and not cpu.temp.empty() and not cpu.temp.at(0).empty())
+								Olivia::record("cpu_temp", static_cast<double>(cpu.temp.at(0).back()));
+							const auto& [bat_percent, bat_watts, bat_seconds, bat_status] = Cpu::current_bat;
+							(void)bat_watts; (void)bat_seconds;
+							if (Cpu::has_battery and Config::getB("show_battery")) Olivia::record("battery", static_cast<double>(bat_percent));
+						#if defined(__APPLE__)
+							vector<long long> core_usage;
+							core_usage.reserve(cpu.core_percent.size());
+							for (const auto& core : cpu.core_percent) core_usage.push_back(core.empty() ? 0 : core.back());
+							const auto& apple = Apple::collect(core_usage);
+							auto rec = [](const char* key, const auto& opt, double scale = 1.0) {
+								if (opt.has_value()) Olivia::record(key, static_cast<double>(*opt) * scale);
+							};
+							constexpr double GiB = 1.0 / (1024.0 * 1024.0 * 1024.0);
+							rec("cpu_p", apple.p_usage); rec("cpu_e", apple.e_usage);
+							rec("cpu_p_temp", apple.p_temp); rec("cpu_e_temp", apple.e_temp); rec("gpu_temp", apple.gpu_temp);
+							rec("power_system", apple.sys_power); rec("power_cpu", apple.cpu_power); rec("power_gpu", apple.gpu_power);
+							rec("power_ane", apple.ane_power); rec("power_battery", apple.battery_power); rec("power_adapter", apple.adapter_power);
+							rec("mem_used", apple.mem_used, GiB); rec("mem_app", apple.app_mem, GiB); rec("mem_wired", apple.wired, GiB);
+							rec("mem_compressed", apple.compressed, GiB); rec("mem_free_level", apple.mem_free_level); rec("swap_used", apple.swap_used, GiB);
+							rec("thermal_level", apple.thermal_level);
+							Olivia::set_power_state(bat_status == "discharging", Cpu::has_battery ? bat_percent : -1, apple.thermal_level.value_or(-1));
+						#else
+							Olivia::set_power_state(bat_status == "discharging", Cpu::has_battery ? bat_percent : -1, -1);
+						#endif
+						}
 
 						if (coreNum_reset) {
 							coreNum_reset = false;
@@ -590,6 +630,12 @@ namespace Runner {
 
 						//? Start collect
 						auto mem = Mem::collect(conf.no_update);
+					#if not defined(__APPLE__)
+						if (not conf.no_update) {
+							Olivia::record("mem_used", static_cast<double>(mem.stats.at("used")) / (1024.0 * 1024.0 * 1024.0));
+							if (mem.stats.at("swap_total") > 0) Olivia::record("swap_used", static_cast<double>(mem.stats.at("swap_used")) / (1024.0 * 1024.0 * 1024.0));
+						}
+					#endif
 
 						if (Global::debug) debug_timer("mem", draw_begin);
 
@@ -655,6 +701,9 @@ namespace Runner {
 				continue;
 			}
 
+			//? btop-olivia: close the refresh cycle (session statistics and CSV row)
+			if (not conf.no_update) Olivia::end_cycle();
+
 			if (redraw or conf.force_redraw) {
 				empty_bg.clear();
 				redraw = false;
@@ -687,6 +736,9 @@ namespace Runner {
 						"mv7"_a = Mv::to(y+13, x-2),
 						"mv8"_a = Mv::to(y+14, x)
 					);
+					//? btop-olivia: a little butterfly keeps the empty screen company
+					if (Olivia::decorations() and Term::height > y + 23)
+						empty_bg += Olivia::render_art(Olivia::butterfly_lines(), y + 17, Term::width / 2 - 9, "banner");
 				}
 				output += empty_bg;
 			}
@@ -866,7 +918,7 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
 			Config::conf_file = cli.config_file.value();
 		} else if (config_dir.has_value()) {
 			Config::conf_dir = config_dir.value();
-			Config::conf_file = Config::conf_dir / "btop.conf";
+			Config::conf_file = Config::conf_dir / "btop-olivia.conf";
 
 			auto log_file = Config::get_log_file();
 			if (log_file.has_value()) {
@@ -911,12 +963,12 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
 	}
 #endif
 	if (std::error_code ec; not Global::self_path.empty()) {
-		Theme::theme_dir = fs::canonical(Global::self_path / "../share/btop/themes", ec);
+		Theme::theme_dir = fs::canonical(Global::self_path / "../share/btop-olivia/themes", ec);
 		if (ec or not fs::is_directory(Theme::theme_dir) or access(Theme::theme_dir.c_str(), R_OK) == -1) Theme::theme_dir.clear();
 	}
 	//? If relative path failed, check two most common absolute paths
 	if (Theme::theme_dir.empty()) {
-		for (auto theme_path : {"/usr/local/share/btop/themes", "/usr/share/btop/themes"}) {
+		for (auto theme_path : {"/opt/homebrew/share/btop-olivia/themes", "/usr/local/share/btop-olivia/themes", "/usr/share/btop-olivia/themes"}) {
 			if (fs::is_directory(fs::path(theme_path)) and access(theme_path, R_OK) != -1) {
 				Theme::theme_dir = fs::path(theme_path);
 				break;
@@ -932,6 +984,7 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
 
 	//? Config init
 	init_config(cli.low_color, cli.filter);
+	Olivia::set_cli_overrides(cli.minimal, cli.csv);
 
 	//? Try to find and set a UTF-8 locale
 	if (std::setlocale(LC_ALL, "") != nullptr and not std::string_view { std::setlocale(LC_ALL, "") }.contains(";")
@@ -1102,7 +1155,19 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
 	if (cli.updates.has_value()) {
 		Config::set("update_ms", static_cast<int>(cli.updates.value()));
 	}
-	uint64_t update_ms = Config::getI("update_ms");
+	//? btop-olivia: optional intro, plays while the first sample is collected in the background
+	if (Config::getB("startup_animation") or cli.intro) {
+		Runner::pause_output = true;
+		Runner::run("all");
+		Olivia::intro();
+		atomic_wait_for(Runner::active, true, 2000);
+		Runner::pause_output = false;
+		Draw::calcSizes();
+		cout << (term_sync ? Term::sync_start : "") << Term::clear << Cpu::box << Mem::box << Net::box << Proc::box << (term_sync ? Term::sync_end : "") << flush;
+	}
+
+	//? btop-olivia: the effective interval adapts to battery and thermal state (see Olivia::effective_update_ms)
+	uint64_t update_ms = Olivia::effective_update_ms();
 	auto future_time = time_ms();
 
 	try {
@@ -1151,7 +1216,10 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
 			//? Start secondary collect & draw thread at the interval set by <update_ms> config value
 			if (time_ms() >= future_time and not Global::resized) {
 				Runner::run("all");
-				update_ms = Config::getI("update_ms");
+				if (const auto new_ms = Olivia::effective_update_ms(); new_ms != update_ms) {
+					update_ms = new_ms;
+					Cpu::redraw = true;
+				}
 				future_time = time_ms() + update_ms;
 			}
 
@@ -1159,8 +1227,8 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
 			for (auto current_time = time_ms(); current_time < future_time; current_time = time_ms()) {
 
 				//? Check for external clock changes and for changes to the update timer
-				if (std::cmp_not_equal(update_ms, Config::getI("update_ms"))) {
-					update_ms = Config::getI("update_ms");
+				if (std::cmp_not_equal(update_ms, Olivia::effective_update_ms())) {
+					update_ms = Olivia::effective_update_ms();
 					future_time = time_ms() + update_ms;
 				}
 				else if (future_time - current_time > update_ms) {

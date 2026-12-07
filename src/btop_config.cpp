@@ -74,7 +74,17 @@ namespace Config {
 
 	const vector<array<string, 2>> descriptions = {
 		{"color_theme", 		"#* Name of a btop++/bpytop/bashtop formatted \".theme\" file, \"Default\" and \"TTY\" for builtin themes.\n"
-								"#* Themes should be placed in \"../share/btop/themes\" relative to binary or \"$HOME/.config/btop/themes\""},
+								"#* btop-olivia builtin themes: \"guts\" (default), \"sour\", \"guts-spilled\", \"vampire\", \"deja-vu\", \"favorite-crime\".\n"
+								"#* Themes should be placed in \"../share/btop-olivia/themes\" relative to binary or \"$HOME/.config/btop-olivia/themes\""},
+		{"minimal_mode",		"#* btop-olivia: Minimal mode, removes decorative stars, hearts, butterflies and banner art."},
+		{"startup_animation",	"#* btop-olivia: Play a short (<0.7s) animated intro on startup. Data collection runs in parallel; any key skips it."},
+		{"show_apple_silicon",	"#* btop-olivia: Show Apple Silicon details in the CPU box (P/E cores, cluster and GPU temps, power, memory pressure, thermal pressure, battery health)."},
+		{"adaptive_refresh",	"#* btop-olivia: Battery-conscious adaptive refresh. On battery the interval is raised to at least \"battery_update_ms\",\n"
+								"#* doubled below 20% battery, and doubled under heavy thermal pressure. Never faster than \"update_ms\"."},
+		{"battery_update_ms",	"#* btop-olivia: Minimum update interval in milliseconds while running on battery (with adaptive_refresh)."},
+		{"csv_logging",			"#* btop-olivia: Write a CSV performance log with every reading. Unavailable readings are left empty, never zero."},
+		{"csv_log_file",		"#* btop-olivia: Path of the CSV log, empty for \"$HOME/.config/btop-olivia/logs/session-<date>.csv\"."},
+		{"csv_interval",		"#* btop-olivia: Seconds between CSV rows, 0 to write a row on every update."},
 
 		{"theme_background", 	"#* If the theme set background should be shown, set to False if you want terminal background transparency."},
 
@@ -274,7 +284,8 @@ namespace Config {
 	};
 
 	std::unordered_map<std::string_view, string> strings = {
-		{"color_theme", "Default"},
+		{"color_theme", "guts"},
+		{"csv_log_file", ""},
 		{"shown_boxes", "cpu mem net proc"},
 		{"graph_symbol", "braille"},
 		{"disable_presets", "Off"},
@@ -320,6 +331,11 @@ namespace Config {
 
 	std::unordered_map<std::string_view, bool> bools = {
 		{"theme_background", true},
+		{"minimal_mode", false},
+		{"startup_animation", false},
+		{"show_apple_silicon", true},
+		{"adaptive_refresh", true},
+		{"csv_logging", false},
 		{"truecolor", true},
 		{"rounded_corners", true},
 		{"proc_reversed", false},
@@ -387,6 +403,8 @@ namespace Config {
 
 	std::unordered_map<std::string_view, int> ints = {
 		{"update_ms", 2000},
+		{"battery_update_ms", 3000},
+		{"csv_interval", 0},
 		{"net_download", 100},
 		{"net_upload", 100},
 		{"proc_tree_auto_collapse", 0},
@@ -410,12 +428,12 @@ namespace Config {
 			std::error_code error;
 			if (const auto xdg_config_home = std::getenv("XDG_CONFIG_HOME"); xdg_config_home != nullptr) {
 				if (fs::exists(xdg_config_home, error)) {
-					config_dir = fs::path(xdg_config_home) / "btop";
+					config_dir = fs::path(xdg_config_home) / "btop-olivia";
 				}
 			} else if (const auto home = std::getenv("HOME"); home != nullptr) {
 				error.clear();
 				if (fs::exists(home, error)) {
-					config_dir = fs::path(home) / ".config" / "btop";
+					config_dir = fs::path(home) / ".config" / "btop-olivia";
 				}
 				if (error) {
 					fmt::print(stderr, "\033[0;31mWarning: \033[0m{} could not be accessed: {}\n", config_dir.string(), error.message());
@@ -583,6 +601,12 @@ namespace Config {
 
 		else if (name == "update_ms" and i_value > ONE_DAY_MILLIS)
 			validError = fmt::format("Config value update_ms set too high (>{}).", ONE_DAY_MILLIS);
+
+		else if (name == "battery_update_ms" and (i_value < 100 or i_value > ONE_DAY_MILLIS))
+			validError = "Config value battery_update_ms must be between 100 and 86400000.";
+
+		else if (name == "csv_interval" and (i_value < 0 or i_value > 86400))
+			validError = "Config value csv_interval must be between 0 and 86400.";
 
 		else if (name == "proc_tree_auto_collapse" and i_value < 0)
 			validError = "Config value proc_tree_auto_collapse must be >= 0.";
@@ -875,12 +899,12 @@ namespace Config {
 	}
 
 	auto get_log_file() -> std::optional<fs::path> {
-		return get_xdg_state_dir().transform([](auto&& state_home) -> auto { return state_home / "btop.log"; });
+		return get_xdg_state_dir().transform([](auto&& state_home) -> auto { return state_home / "btop-olivia.log"; });
 	}
 
 	auto current_config() -> std::string {
 		auto buffer = std::string {};
-		fmt::format_to(std::back_inserter(buffer), "#? Config file for btop v.{}\n", Global::Version);
+		fmt::format_to(std::back_inserter(buffer), "#? Config file for btop-olivia v.{} (based on btop++ v.{})\n", Global::OliviaVersion, Global::Version);
 
 		for (const auto& [name, description] : descriptions) {
 			// Write a description comment if available.

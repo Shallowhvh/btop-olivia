@@ -52,6 +52,7 @@ tab-size = 4
 #include "sensors.hpp"
 #endif
 #include "smc.hpp"
+#include "apple_silicon.hpp"
 #endif
 
 #include <cmath>
@@ -221,6 +222,9 @@ namespace Gpu {
 		CFMutableDictionaryRef ior_chan = nullptr;
 		CFDictionaryRef prev_sample = nullptr;
 		uint64_t prev_sample_time = 0;
+
+		//? btop-olivia: true when IOHID exposes a GPU temperature sensor (not the case on M4)
+		bool iohid_gpu_temp = false;
 
 		//? GPU frequency table from DVFS
 		vector<uint32_t> gpu_freqs;
@@ -431,7 +435,8 @@ namespace Gpu {
 					.mem_clock = false,
 					.pwr_usage = true,
 					.pwr_state = false,
-					.temp_info = true,
+					//? btop-olivia: only claim temperature support if a real sensor answers (IOHID or SMC Tg* on M4+)
+					.temp_info = (iohid_gpu_temp = get_gpu_temp_iohid() > 0) or Apple::smc_gpu_temp().has_value(),
 					.mem_total = true,
 					.mem_used = true,
 					.pcie_txrx = false,
@@ -516,8 +521,8 @@ namespace Gpu {
 					}
 				}
 
-				//? GPU power from Energy Model
-				if (group == "Energy Model" and channel == "GPU Energy") {
+				//? GPU power from Energy Model (btop-olivia: CPU Energy and ANE are forwarded as well)
+				if (group == "Energy Model" and (channel == "GPU Energy" or channel == "CPU Energy" or channel == "ANE")) {
 					string unit = cfstring_to_string(IOReportChannelGetUnitLabel(item));
 					int64_t val = IOReportSimpleGetIntegerValue(item, 0);
 					double energy = static_cast<double>(val);
@@ -529,8 +534,11 @@ namespace Gpu {
 					//? energy is now in Joules
 
 					if (divisor > 0) {
-						gpu_power_watts = energy / divisor;
-						got_gpu_power = true;
+						Apple::ioreport_energy(channel, energy / divisor);
+						if (channel == "GPU Energy") {
+							gpu_power_watts = energy / divisor;
+							got_gpu_power = true;
+						}
 					}
 				}
 			}
@@ -552,7 +560,13 @@ namespace Gpu {
 
 			//? GPU temperature
 			if (gpus_slice[0].supported_functions.temp_info and Config::getB("check_temp")) {
-				long long temp = get_gpu_temp_iohid();
+				//? btop-olivia: skip the (costly) IOHID service scan when no IOHID GPU sensor exists
+				long long temp = iohid_gpu_temp ? get_gpu_temp_iohid() : -1;
+				//? btop-olivia: M4 and newer expose no IOHID GPU sensor, fall back to the SMC Tg* die sensors
+				if (temp <= 0) {
+					if (auto smc_temp = Apple::smc_gpu_temp(); smc_temp.has_value())
+						temp = static_cast<long long>(std::lround(*smc_temp));
+				}
 				if (temp > 0)
 					gpus_slice[0].temp.push_back(temp);
 			}

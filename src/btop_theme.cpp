@@ -23,6 +23,7 @@ tab-size = 4
 
 #include "btop_config.hpp"
 #include "btop_log.hpp"
+#include "btop_olivia.hpp"
 #include "btop_theme.hpp"
 #include "btop_tools.hpp"
 
@@ -98,6 +99,12 @@ namespace Theme {
 		{ "proc_banner_fg", "#ee"},
 		{ "followed_bg", "#4040b5"},
 		{ "followed_fg", "#ee"},
+		//? btop-olivia additions, optional in theme files (see fallbacks in generateColors)
+		{ "banner_start", "#E62525" },
+		{ "banner_mid", "" },
+		{ "banner_end", "#801414" },
+		{ "deco_fg", "#b54040" },
+		{ "deco_alt", "#dc4c4c" },
 	};
 
 	const std::unordered_map<string, string> TTY_theme = {
@@ -277,7 +284,8 @@ namespace Theme {
 						}
 					}
 				}
-				if (not colors.contains(name) and not is_in(name, "meter_bg", "process_start", "process_mid", "process_end", "graph_text")) {
+				if (not colors.contains(name) and not is_in(name, "meter_bg", "process_start", "process_mid", "process_end", "graph_text",
+															"banner_start", "banner_mid", "banner_end", "deco_fg", "deco_alt")) {
 					Logger::debug("Missing color value for \"{}\". Using value from default.", name);
 					colors[name] = hex_to_color(color, t_to_256, depth);
 					rgbs[name] = hex_to_dec(color);
@@ -299,6 +307,33 @@ namespace Theme {
 			if (not colors.contains("graph_text")) {
 				colors["graph_text"] = colors.at("inactive_fg");
 				rgbs["graph_text"] = rgbs.at("inactive_fg");
+			}
+			//? btop-olivia: decoration colors for themes that don't define them
+			if (not colors.contains("deco_fg")) {
+				colors["deco_fg"] = colors.at("hi_fg");
+				rgbs["deco_fg"] = rgbs.at("hi_fg");
+			}
+			if (not colors.contains("deco_alt")) {
+				colors["deco_alt"] = colors.at("cpu_end");
+				rgbs["deco_alt"] = rgbs.at("cpu_end");
+			}
+			if (not colors.contains("banner_start")) {
+				colors["banner_start"] = colors.at("hi_fg");
+				rgbs["banner_start"] = rgbs.at("hi_fg");
+				colors["banner_mid"] = "";
+				rgbs["banner_mid"] = {-1, -1, -1};
+				colors["banner_end"] = colors.at("cpu_box");
+				rgbs["banner_end"] = rgbs.at("cpu_box");
+			}
+			else if (not colors.contains("banner_end")) {
+				colors["banner_mid"] = "";
+				rgbs["banner_mid"] = {-1, -1, -1};
+				colors["banner_end"] = colors.at("banner_start");
+				rgbs["banner_end"] = rgbs.at("banner_start");
+			}
+			else if (not colors.contains("banner_mid")) {
+				colors["banner_mid"] = "";
+				rgbs["banner_mid"] = {-1, -1, -1};
 			}
 		}
 
@@ -430,6 +465,8 @@ namespace Theme {
 		themes.clear();
 		themes.push_back("Default");
 		themes.push_back("TTY");
+		//? btop-olivia builtin themes, always available without installed theme files
+		for (const auto& name : Olivia::theme_names) themes.push_back(name);
 
 		//? Priority: custom_theme_dir -> user_theme_dir -> theme_dir
 		for (const auto& path : { custom_theme_dir, user_theme_dir, theme_dir } ) {
@@ -442,7 +479,7 @@ namespace Theme {
 		}
 
 		//? Sort themes alphabetically
-		std::stable_sort(themes.begin() + 2, themes.end(), [](const string& a, const string& b) {
+		std::stable_sort(themes.begin() + 2 + Olivia::theme_names.size(), themes.end(), [](const string& a, const string& b) {
 			return fs::path(a).filename().string() < fs::path(b).filename().string();
 		});
 
@@ -462,7 +499,11 @@ namespace Theme {
 		if (theme == "TTY" or Config::getB("tty_mode"))
 			generateTTYColors();
 		else {
-			generateColors((theme == "Default" or theme_path.empty() ? Default_theme : loadFile(theme_path)));
+			const auto* builtin = Olivia::builtin_theme(theme);
+			if (builtin != nullptr and (theme_path.empty() or theme_path == fs::path(theme)))
+				generateColors(*builtin);
+			else
+				generateColors((theme == "Default" or theme_path.empty() ? Default_theme : loadFile(theme_path)));
 			generateGradients();
 		}
 		Term::fg = colors.at("main_fg");

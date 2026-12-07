@@ -58,7 +58,8 @@ file_with_size = $(WHITE)$(1) $(2)$(YELLOW)($(WHITE)$$(du -ah "$(1)" 2>/dev/null
 step_duration = $$($(DATE_CMD) -d @$$(expr $$($(DATE_CMD) +%s 2>/dev/null || echo "0") - $(1) 2>/dev/null) -u +%Mm:%Ss 2>/dev/null |sed 's/^00m://' || echo 'unk')
 
 
-override BTOP_VERSION := $(shell head -n100 src/btop.cpp 2>/dev/null | grep "Version =" | cut -f2 -d"\"" || echo " unknown")
+override BTOP_VERSION := $(shell head -n110 src/btop.cpp 2>/dev/null | grep "Version =" | cut -f2 -d"\"" || echo " unknown")
+override OLIVIA_VERSION := $(shell head -n110 src/btop.cpp 2>/dev/null | grep "OliviaVersion =" | cut -f2 -d"\"" || echo " unknown")
 override TIMESTAMP := $(shell date +%s 2>/dev/null || echo "0")
 override DATESTAMP := $(shell date '+%Y-%m-%d %H:%M:%S' || echo "5 minutes ago")
 ifeq ($(shell command -v gdate >/dev/null; echo $$?),0)
@@ -75,6 +76,9 @@ OLDCXX := $(CXXFLAGS)
 OLDLD := $(LDFLAGS)
 
 PREFIX ?= /usr/local
+
+#? Olivia Edition: installed side by side with upstream btop
+BIN_NAME ?= btop-olivia
 
 #? Detect PLATFORM and ARCH from uname/gcc if not set
 PLATFORM ?= $(shell uname -s || echo unknown)
@@ -285,7 +289,7 @@ endif
 
 #? Default Make
 .ONESHELL:
-all: | info rocm_smi info-quiet directories btop.1 config.h btop
+all: | info rocm_smi info-quiet directories btop-olivia.1 config.h btop
 
 ifneq ($(QUIET),true)
 info:
@@ -309,20 +313,20 @@ info:
 endif
 
 info-quiet: | info rocm_smi
-	@$(call green,Building btop++ $(RED)($(WHITE)v$(BTOP_VERSION)$(RED)) $(YELLOW)$(PLATFORM) $(CYAN)$(ARCH),,\n)
+	@$(call green,Building btop-olivia $(RED)($(WHITE)v$(OLIVIA_VERSION)$(RED)) based on btop++ $(RED)($(WHITE)v$(BTOP_VERSION)$(RED)) $(YELLOW)$(PLATFORM) $(CYAN)$(ARCH),,\n)
 
 help:
 	@printf " $(BANNER)\n"
-	@$(call white,btop++ makefile)
+	@$(call white,btop-olivia makefile (based on the btop++ makefile))
 	@printf "usage: make [argument]\n\n"
 	@printf "arguments:\n"
-	@printf "  all          Compile btop (default argument)\n"
+	@printf "  all          Compile $(BIN_NAME) (default argument)\n"
 	@printf "  clean        Remove built objects\n"
 	@printf "  distclean    Remove built objects and binaries\n"
-	@printf "  install      Install btop++ to \$$PREFIX ($(PREFIX))\n"
+	@printf "  install      Install $(BIN_NAME) to \$$PREFIX ($(PREFIX))\n"
 	@printf "  setcap       Set extended capabilities on binary (preferable to setuid)\n"
 	@printf "  setuid       Set installed binary owner/group to \$$SU_USER/\$$SU_GROUP ($(SU_USER)/$(SU_GROUP)) and set SUID bit\n"
-	@printf "  uninstall    Uninstall btop++ from \$$PREFIX\n"
+	@printf "  uninstall    Uninstall $(BIN_NAME) from \$$PREFIX\n"
 	@printf "  info         Display information about Environment,compiler and linker flags\n"
 
 #? Make the Directories
@@ -340,7 +344,7 @@ $(BUILDDIR)/config.h: $(SRCDIR)/config.h.in | directories
 	@sed -e "s|@GIT_COMMIT@|$(GIT_COMMIT)|" -e "s|@CONFIGURE_COMMAND@|$(CONFIGURE_COMMAND)|" -e "s|@COMPILER@|$(CXX)|" -e "s|@COMPILER_VERSION@|$(CXX_VERSION)|" $< | tee $@ > /dev/null
 
 #? Man page
-btop.1: manpage.md | directories
+btop-olivia.1: manpage.md | directories
 ifeq ($(shell command -v lowdown >/dev/null; echo $$?),0)
 	@$(call green,Generating man page $@,...,\n)
 	lowdown -s -Tman -o $@ $<
@@ -361,59 +365,59 @@ distclean: clean
 	@test -e lib/rocm_smi_lib/build && rm -rf lib/rocm_smi_lib/build || true
 
 install:
-	@$(call green,Installing binary to: $(WHITE)$(DESTDIR)$(PREFIX)/bin/btop)
+	@$(call green,Installing binary to: $(WHITE)$(DESTDIR)$(PREFIX)/bin/$(BIN_NAME))
 	@mkdir -p $(DESTDIR)$(PREFIX)/bin
-	@cp -p $(TARGETDIR)/btop $(DESTDIR)$(PREFIX)/bin/btop
-	@chmod 755 $(DESTDIR)$(PREFIX)/bin/btop
-	@$(call green,Installing doc to: $(WHITE)$(DESTDIR)$(PREFIX)/share/doc/btop)
-	@mkdir -p $(DESTDIR)$(PREFIX)/share/doc/btop
-	@cp -p README.md $(DESTDIR)$(PREFIX)/share/doc/btop
-	@mkdir -p $(DESTDIR)$(PREFIX)/share/btop
-	@$(call green,Installing themes to: $(WHITE)$(DESTDIR)$(PREFIX)/share/btop/themes)
-	@cp -pr themes $(DESTDIR)$(PREFIX)/share/btop
-	@$(call green,Installing desktop entry to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/applications/btop.desktop)
+	@cp -p $(TARGETDIR)/$(BIN_NAME) $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME)
+	@chmod 755 $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME)
+	@$(call green,Installing doc to: $(WHITE)$(DESTDIR)$(PREFIX)/share/doc/$(BIN_NAME))
+	@mkdir -p $(DESTDIR)$(PREFIX)/share/doc/$(BIN_NAME)
+	@cp -p README.md $(DESTDIR)$(PREFIX)/share/doc/$(BIN_NAME)
+	@mkdir -p $(DESTDIR)$(PREFIX)/share/$(BIN_NAME)
+	@$(call green,Installing themes to: $(WHITE)$(DESTDIR)$(PREFIX)/share/$(BIN_NAME)/themes)
+	@cp -pr themes $(DESTDIR)$(PREFIX)/share/$(BIN_NAME)
+	@$(call green,Installing desktop entry to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/applications/$(BIN_NAME).desktop)
 	@mkdir -p $(DESTDIR)$(PREFIX)/share/applications/
-	@cp -p btop.desktop $(DESTDIR)$(PREFIX)/share/applications/btop.desktop
-	@$(call green,Installing PNG icon to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/btop.png)
+	@cp -p btop-olivia.desktop $(DESTDIR)$(PREFIX)/share/applications/$(BIN_NAME).desktop
+	@$(call green,Installing PNG icon to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/$(BIN_NAME).png)
 	@mkdir -p $(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps
-	@cp -p Img/icon.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/btop.png
-	@$(call green,Installing SVG icon to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/btop.svg)
+	@cp -p Img/icon.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/$(BIN_NAME).png
+	@$(call green,Installing SVG icon to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(BIN_NAME).svg)
 	@mkdir -p $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
-	@cp -p Img/icon.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/btop.svg
-ifneq ($(wildcard btop.1),)
-	@$(call green,Installing man page to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/man/man1/btop.1)
+	@cp -p Img/icon.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(BIN_NAME).svg
+ifneq ($(wildcard btop-olivia.1),)
+	@$(call green,Installing man page to: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/man/man1/$(BIN_NAME).1)
 	@mkdir -p $(DESTDIR)$(PREFIX)/share/man/man1
-	@cp -p btop.1 $(DESTDIR)$(PREFIX)/share/man/man1/btop.1
+	@cp -p btop-olivia.1 $(DESTDIR)$(PREFIX)/share/man/man1/$(BIN_NAME).1
 endif
 
 #? Set SUID bit for btop as $SU_USER in $SU_GROUP
 setuid:
-	@$(call white,File: $(DESTDIR)$(PREFIX)/bin/btop)
+	@$(call white,File: $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME))
 	@$(call green,Setting owner ,$(WHITE)$(SU_USER):$(SU_GROUP))
-	@chown $(SU_USER):$(SU_GROUP) $(DESTDIR)$(PREFIX)/bin/btop
+	@chown $(SU_USER):$(SU_GROUP) $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME)
 	@$(call green,Setting SUID bit)
-	@chmod u+s $(DESTDIR)$(PREFIX)/bin/btop
+	@chmod u+s $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME)
 
 #? Run setcap on btop for extended capabilities
 setcap:
-	@$(call white,File: $(DESTDIR)$(PREFIX)/bin/btop)
+	@$(call white,File: $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME))
 	@$(call green,Setting capabilities,...)
-	@setcap "cap_perfmon=+ep cap_dac_read_search=+ep" $(DESTDIR)$(PREFIX)/bin/btop
+	@setcap "cap_perfmon=+ep cap_dac_read_search=+ep" $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME)
 
 # With 'rm -v' user will see what files (if any) got removed
 uninstall:
-	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/bin/btop)
-	@rm -rfv $(DESTDIR)$(PREFIX)/bin/btop
-	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/btop)
-	@rm -rfv $(DESTDIR)$(PREFIX)/share/btop
-	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/applications/btop.desktop)
-	@rm -rfv $(DESTDIR)$(PREFIX)/share/applications/btop.desktop
-	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/btop.png)
-	@rm -rfv $(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/btop.png
-	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/btop.svg)
-	@rm -rfv $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/btop.svg
-	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/man/man1/btop.1)
-	@rm -rfv $(DESTDIR)$(PREFIX)/share/man/man1/btop.1
+	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/bin/$(BIN_NAME))
+	@rm -rfv $(DESTDIR)$(PREFIX)/bin/$(BIN_NAME)
+	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/$(BIN_NAME))
+	@rm -rfv $(DESTDIR)$(PREFIX)/share/$(BIN_NAME)
+	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/applications/$(BIN_NAME).desktop)
+	@rm -rfv $(DESTDIR)$(PREFIX)/share/applications/$(BIN_NAME).desktop
+	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/$(BIN_NAME).png)
+	@rm -rfv $(DESTDIR)$(PREFIX)/share/icons/hicolor/48x48/apps/$(BIN_NAME).png
+	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(BIN_NAME).svg)
+	@rm -rfv $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(BIN_NAME).svg
+	@$(call red,Removing: ,$(WHITE)$(DESTDIR)$(PREFIX)/share/man/man1/$(BIN_NAME).1)
+	@rm -rfv $(DESTDIR)$(PREFIX)/share/man/man1/$(BIN_NAME).1
 
 #? Pull in dependency info for *existing* .o files
 -include $(OBJECTS:.$(OBJEXT)=.$(DEPEXT))
@@ -455,9 +459,9 @@ btop: $(OBJECTS) | rocm_smi directories
 	@sleep 0.2 2>/dev/null || true
 	@TSTAMP=$$(date +%s 2>/dev/null || echo "0")
 	@$(QUIET) || $(call green,Linking and optimizing binary,...,\n)
-	@$(VERBOSE) || printf "$(CXX) -o $(TARGETDIR)/btop $^ $(LDFLAGS)\n"
-	@$(CXX) -o $(TARGETDIR)/btop $^ $(LDFLAGS) || exit 1
-	@$(call green,100% -> $(call file_with_size,$(TARGETDIR)/btop,$(call CUR_LEFT,100)$(call CUR_RIGHT,38)) $(GREEN)($(WHITE)$(call step_duration,$$TSTAMP)$(GREEN)))
+	@$(VERBOSE) || printf "$(CXX) -o $(TARGETDIR)/$(BIN_NAME) $^ $(LDFLAGS)\n"
+	@$(CXX) -o $(TARGETDIR)/$(BIN_NAME) $^ $(LDFLAGS) || exit 1
+	@$(call green,100% -> $(call file_with_size,$(TARGETDIR)/$(BIN_NAME),$(call CUR_LEFT,100)$(call CUR_RIGHT,38)) $(GREEN)($(WHITE)$(call step_duration,$$TSTAMP)$(GREEN)))
 	@$(call green,Build complete in $(GREEN)($(WHITE)$(call step_duration,$(TIMESTAMP))$(GREEN)),,\n)
 
 #? Compile

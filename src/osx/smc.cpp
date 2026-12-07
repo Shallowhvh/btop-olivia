@@ -18,6 +18,9 @@ tab-size = 4
 
 #include "smc.hpp"
 
+#include <cmath>
+#include <cstring>
+
 static constexpr size_t MaxIndexCount = sizeof("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") - 1;
 static constexpr const char *KeyIndexes = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -135,6 +138,72 @@ namespace Cpu {
 		memcpy(val->bytes, outputStructure.bytes, sizeof(outputStructure.bytes));
 
 		return kIOReturnSuccess;
+	}
+
+	//? btop-olivia: read a 4-byte "flt " SMC key (Apple Silicon reports most sensors in this format)
+	bool SMCConnection::readFloat(const char *key, float &out) {
+		if (key == nullptr or strlen(key) != 4) return false;
+		UInt32Char_t k;
+		memcpy(k, key, 5);
+		const UInt32 key_code = _strtoul(k, 4, 16);
+
+		//? Look up (or fetch once) the key info, then read the bytes with a single call
+		const KeyInfoCache* info = nullptr;
+		for (const auto& entry : key_info_cache) {
+			if (entry.key == key_code) { info = &entry; break; }
+		}
+		if (info == nullptr) {
+			SMCKeyData_t in, out_info;
+			memset(&in, 0, sizeof(in));
+			memset(&out_info, 0, sizeof(out_info));
+			in.key = key_code;
+			in.data8 = SMC_CMD_READ_KEYINFO;
+			if (SMCCall(KERNEL_INDEX_SMC, &in, &out_info) != kIOReturnSuccess or out_info.result != 0) return false;
+			key_info_cache.push_back({key_code, out_info.keyInfo.dataSize, out_info.keyInfo.dataType});
+			info = &key_info_cache.back();
+		}
+		char type[5];
+		_ultostr(type, info->type);
+		if (info->size != 4 or strcmp(type, "flt ") != 0) return false;
+
+		SMCKeyData_t in, out_bytes;
+		memset(&in, 0, sizeof(in));
+		memset(&out_bytes, 0, sizeof(out_bytes));
+		in.key = key_code;
+		in.keyInfo.dataSize = info->size;
+		in.data8 = SMC_CMD_READ_BYTES;
+		if (SMCCall(KERNEL_INDEX_SMC, &in, &out_bytes) != kIOReturnSuccess or out_bytes.result != 0) return false;
+		float f;
+		memcpy(&f, out_bytes.bytes, sizeof(f));
+		if (not std::isfinite(f)) return false;
+		out = f;
+		return true;
+	}
+
+	//? btop-olivia: enumerate all SMC keys starting with prefix and having the given data type
+	std::vector<std::string> SMCConnection::keysWithPrefix(const std::string &prefix, const char *type) {
+		std::vector<std::string> keys;
+		SMCVal_t count_val;
+		UInt32Char_t count_key = "#KEY";
+		if (SMCReadKey(count_key, &count_val) != kIOReturnSuccess or count_val.dataSize < 4) return keys;
+		const UInt32 count = (UInt32((unsigned char)count_val.bytes[0]) << 24) | (UInt32((unsigned char)count_val.bytes[1]) << 16)
+						   | (UInt32((unsigned char)count_val.bytes[2]) << 8) | UInt32((unsigned char)count_val.bytes[3]);
+		for (UInt32 i = 0; i < count and i < 10000; i++) {
+			SMCKeyData_t in, out;
+			memset(&in, 0, sizeof(in));
+			memset(&out, 0, sizeof(out));
+			in.data8 = SMC_CMD_READ_INDEX;
+			in.data32 = i;
+			if (SMCCall(KERNEL_INDEX_SMC, &in, &out) != kIOReturnSuccess) continue;
+			char name[5];
+			_ultostr(name, out.key);
+			if (strncmp(name, prefix.c_str(), prefix.size()) != 0) continue;
+			SMCVal_t val;
+			if (SMCReadKey(name, &val) != kIOReturnSuccess) continue;
+			if (strcmp(val.dataType, type) != 0) continue;
+			keys.emplace_back(name);
+		}
+		return keys;
 	}
 
 	kern_return_t SMCConnection::SMCCall(int index, SMCKeyData_t *inputStructure, SMCKeyData_t *outputStructure) {

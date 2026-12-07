@@ -63,6 +63,7 @@ extern void clean_quit(int sig);
 namespace Global {
 	extern const vector<array<string, 2>> Banner_src;
 	extern const string Version;
+	extern const string OliviaVersion;
 	extern atomic<bool> quitting;
 	extern string exit_error_msg;
 	extern atomic<bool> thread_exception;

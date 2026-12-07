@@ -33,6 +33,10 @@ tab-size = 4
 #include "btop_input.hpp"
 #include "btop_log.hpp"
 #include "btop_menu.hpp"
+#include "btop_olivia.hpp"
+#if defined(__APPLE__)
+#include "osx/apple_silicon.hpp"
+#endif
 #include "btop_shared.hpp"
 #include "btop_theme.hpp"
 #include "btop_tools.hpp"
@@ -135,45 +139,28 @@ namespace Symbols {
 
 namespace Draw {
 
+	//* btop-olivia: theme aware banner, original artwork from Olivia::banner_lines()
 	string banner_gen(int y, int x, bool centered, bool redraw) {
 		static string banner;
 		static size_t width = 0;
 		if (redraw) banner.clear();
 		if (banner.empty()) {
-			string b_color, bg, fg, oc, letter;
-			auto lowcolor = Config::getB("lowcolor");
-			auto tty_mode = Config::getB("tty_mode");
-			for (size_t z = 0; const auto& line : Global::Banner_src) {
-				if (const auto w = ulen(line[1]); w > width) width = w;
-				if (tty_mode) {
-					fg = (z > 2) ? "\x1b[31m" : "\x1b[91m";
-					bg = (z > 2) ? "\x1b[90m" : "\x1b[37m";
-				}
-				else {
-					fg = Theme::hex_to_color(line[0], lowcolor);
-					int bg_i = 120 - z * 12;
-					bg = Theme::dec_to_color(bg_i, bg_i, bg_i, lowcolor);
-				}
-				for (size_t i = 0; i < line[1].size(); i += 3) {
-					if (line[1][i] == ' ') {
-						letter = Mv::r(1);
-						i -= 2;
-					}
-					else
-						letter = line[1].substr(i, 3);
-
-					b_color = (letter == "█") ? fg : bg;
-					if (b_color != oc) banner += b_color;
-					banner += letter;
-					oc = b_color;
-				}
-				if (++z < Global::Banner_src.size()) banner += Mv::l(ulen(line[1])) + Mv::d(1);
+			const auto& lines = Olivia::banner_lines();
+			const bool tty_mode = Config::getB("tty_mode");
+			const string tag = (Olivia::decorations() ? "olivia ✦ v" : "olivia v") + Global::OliviaVersion;
+			size_t art_width = 0;
+			for (const auto& line : lines) art_width = std::max(art_width, ulen(line));
+			width = std::max(art_width, ulen(lines.back()) + 2 + ulen(tag));
+			for (size_t z = 0; z < lines.size(); z++) {
+				if (tty_mode) banner += (z > 2 ? "\x1b[35m" : "\x1b[95m") + s_replace(lines[z], " ", Mv::r(1));
+				else banner += Olivia::render_line(lines[z], z, art_width, "banner");
+				if (z + 1 < lines.size()) banner += Mv::l(ulen(lines[z])) + Mv::d(1);
 			}
-			banner += Mv::r(18 - Global::Version.size())
-					+ Theme::c("main_fg") + Fx::b + Fx::i + "v" + Global::Version + Fx::reset;
+			banner += Mv::r(max(2, (int)width - (int)ulen(lines.back()) - (int)ulen(tag)))
+				+ (tty_mode ? string("\x1b[97m") : Theme::c("deco_alt")) + Fx::i + tag + Fx::reset;
 		}
 		if (redraw) return "";
-		return (centered ? Mv::to(y, Term::width / 2 - width / 2) : Mv::to(y, x)) + banner;
+		return (centered ? Mv::to(y, Term::width / 2 - (int)width / 2) : Mv::to(y, x)) + banner;
 	}
 
 	TextEdit::TextEdit() {}
@@ -313,6 +300,10 @@ namespace Draw {
 			+	Mv::to(y + height - 1, x) +left_down
 			+	Mv::to(y + height - 1, x + width - 1) + right_down;
 
+		//? btop-olivia: decorative motif on the bottom border of the main boxes (not proc, it uses the bottom border)
+		if (fill and num != 0 and num != 4 and title2.empty())
+			out += Olivia::box_motif(x, y + height - 1, width, line_color);
+
 		//? Draw titles if defined
 		if (not title.empty()) {
 			out += fmt::format(
@@ -382,14 +373,19 @@ namespace Draw {
 		clock_str = uresize(clock_str, std::max(10, width - 66 - (Term::width >= 100 and Config::getB("show_battery") and Cpu::has_battery ? 22 : 0)));
 		out.clear();
 
+		//? btop-olivia: small stars around the clock
+		const int deco_w = Olivia::decorations() ? 2 : 0;
 		if (clock_str.size() != clock_len) {
 			if (not Global::resized and clock_len > 0)
-				out = Mv::to(y, x+(width / 2)-(clock_len / 2)) + Fx::ub + Theme::c("cpu_box") + Symbols::h_line * clock_len;
+				out = Mv::to(y, x+(width / 2)-(clock_len / 2)-deco_w) + Fx::ub + Theme::c("cpu_box") + Symbols::h_line * (clock_len + 2 + 2 * deco_w);
 			clock_len = clock_str.size();
 		}
 
-		out += Mv::to(y, x+(width / 2)-(clock_len / 2)) + Fx::ub + Theme::c("cpu_box") + title_left
-			+ Theme::c("title") + Fx::b + clock_str + Theme::c("cpu_box") + Fx::ub + title_right;
+		out += Mv::to(y, x+(width / 2)-(clock_len / 2)-deco_w) + Fx::ub + Theme::c("cpu_box") + title_left
+			+ (deco_w > 0 ? Theme::c("deco_fg") + "✦ " : "")
+			+ Theme::c("title") + Fx::b + clock_str + Fx::ub
+			+ (deco_w > 0 ? Theme::c("deco_fg") + " ✦" : "")
+			+ Theme::c("cpu_box") + title_right;
 
 		return true;
 	}
@@ -554,6 +550,7 @@ namespace Cpu {
 	int graph_up_width, graph_low_width;
 	int gpu_meter_width;
 	bool shown = true, redraw = true, mid_line = false;
+	int apple_rows = 0; //? btop-olivia: rows reserved for Apple Silicon details in the info box
 	string box;
 	vector<Draw::Graph> graphs_upper;
 	vector<Draw::Graph> graphs_lower;
@@ -563,6 +560,145 @@ namespace Cpu {
 	vector<Draw::Graph> temp_graphs;
 	vector<Draw::Graph> gpu_temp_graphs;
 	vector<Draw::Graph> gpu_mem_graphs;
+
+#if defined(__APPLE__)
+	//* btop-olivia: Apple Silicon detail rows ------------------------------------------------------->
+	namespace {
+		//? One colored piece of a row; len is the display width
+		struct Seg { string text; int len; };
+
+		Seg seg_label(const string& s) { return {Theme::c("graph_text") + s, (int)ulen(s)}; }
+		Seg seg_value(const string& s, const string& color = "") { return {(color.empty() ? Theme::c("main_fg") : color) + s, (int)ulen(s)}; }
+		Seg seg_na() { return {Theme::c("graph_text") + Fx::i + "N/A" + Fx::ui, 3}; }
+
+		//? Join segments with single spaces while they fit, then pad the row to width
+		string build_row(const string& title, const vector<vector<Seg>>& groups, int width) {
+			string out = Theme::c("main_fg") + Fx::b + title + Fx::ub;
+			int used = (int)ulen(title);
+			for (const auto& group : groups) {
+				int glen = 0;
+				for (const auto& seg : group) glen += seg.len + 1;
+				if (used + glen > width) continue;
+				for (const auto& seg : group) out += ' ' + seg.text;
+				used += glen;
+			}
+			if (used < width) out += string(width - used, ' ');
+			return out;
+		}
+
+		string temp_str(const std::optional<double>& t, const string& scale) {
+			if (not t.has_value()) return "";
+			const auto [value, unit] = celsius_to(static_cast<long long>(std::lround(*t)), scale);
+			return to_string(value) + unit;
+		}
+
+		vector<Seg> temp_group(const string& label, const std::optional<double>& t, const string& scale) {
+			if (not t.has_value()) return {seg_label(label), seg_na()};
+			const auto color = Theme::g("temp").at(std::clamp((int)std::lround(*t * 100.0 / 100.0), 0, 100));
+			return {seg_label(label), seg_value(temp_str(t, scale), color)};
+		}
+
+		string watts_str(double w) {
+			return fmt::format("{:.{}f}W", w, w < 9.995 ? 2 : w < 99.95 ? 1 : 0);
+		}
+
+		vector<Seg> power_group(const string& label, const std::optional<double>& w) {
+			if (not w.has_value()) return {seg_label(label), seg_na()};
+			return {seg_label(label), seg_value(watts_str(*w), Theme::c("title"))};
+		}
+
+		string level_color(int pct) { return Theme::g("temp").at(std::clamp(pct, 0, 100)); }
+
+		string apple_rows_draw(int row_x, int row_y, int width, int rows, bool redraw) {
+			static Draw::Meter p_meter, e_meter;
+			static int meter_w = -1;
+			const auto& a = Apple::current;
+			const auto& scale = Config::getS("temp_scale");
+			string out;
+			if (rows <= 0) return out;
+
+			//? Row 1: performance / efficiency core clusters
+			{
+				const int half = (width - 1) / 2;
+				const string p_label = fmt::format("P×{}", a.p_count), e_label = fmt::format("E×{}", a.e_count);
+				const int mw = half - (int)ulen(p_label) - 6;
+				if (redraw or mw != meter_w) {
+					meter_w = mw;
+					if (mw >= 3) { p_meter = Draw::Meter{mw, "cpu"}; e_meter = Draw::Meter{mw, "cpu"}; }
+				}
+				auto cluster = [&](const string& label, const std::optional<double>& usage, Draw::Meter& meter) -> string {
+					string s = Theme::c("main_fg") + Fx::b + label + Fx::ub + ' ';
+					int len = (int)ulen(label) + 1;
+					if (not usage.has_value()) {
+						s += Theme::c("graph_text") + Fx::i + "N/A" + Fx::ui;
+						len += 3;
+					}
+					else {
+						const int pct = std::clamp((int)std::lround(*usage), 0, 100);
+						if (mw >= 3) { s += meter(pct); len += mw; }
+						s += Theme::g("cpu").at(pct) + rjust(to_string(pct), 4) + Theme::c("main_fg") + '%';
+						len += 5;
+					}
+					if (len < half) s += string(half - len, ' ');
+					return s;
+				};
+				out += Mv::to(row_y, row_x) + cluster(p_label, a.p_usage, p_meter) + ' ' + cluster(e_label, a.e_usage, e_meter);
+				if (width - 1 - 2 * half > 0) out += string(width - 1 - 2 * half, ' ');
+			}
+
+			//? Row 2: temperatures (SMC die sensors)
+			if (rows >= 2) {
+				out += Mv::to(row_y + 1, row_x) + build_row("Temp", {
+					temp_group("P", a.p_temp, scale), temp_group("E", a.e_temp, scale), temp_group("GPU", a.gpu_temp, scale)
+				}, width);
+			}
+
+			//? Row 3: power
+			if (rows >= 3) {
+				vector<vector<Seg>> groups = { power_group("sys", a.sys_power), power_group("gpu", a.gpu_power), power_group("cpu", a.cpu_power) };
+				if (a.on_ac.value_or(false) and a.adapter_power.has_value()) groups.push_back(power_group("ac", a.adapter_power));
+				groups.push_back(power_group("ane", a.ane_power));
+				out += Mv::to(row_y + 2, row_x) + build_row("Power", groups, width);
+			}
+
+			//? Row 4: unified memory
+			if (rows >= 4) {
+				vector<vector<Seg>> groups;
+				if (a.pressure_level.has_value()) {
+					const int lvl = *a.pressure_level;
+					groups.push_back({seg_label("pressure"), seg_value(Apple::pressure_name(lvl), level_color(lvl == 1 ? 0 : lvl == 2 ? 60 : 100))});
+				}
+				else groups.push_back({seg_label("pressure"), seg_na()});
+				if (a.mem_free_level.has_value()) groups.push_back({seg_label("free"), seg_value(to_string(*a.mem_free_level) + "%")});
+				if (a.compressed.has_value()) {
+					vector<Seg> g = {seg_label("comp"), seg_value(floating_humanizer(*a.compressed, true))};
+					if (a.compressed_original.has_value() and *a.compressed > 0)
+						g.push_back(seg_value(fmt::format("{:.1f}x", static_cast<double>(*a.compressed_original) / static_cast<double>(*a.compressed)), Theme::c("graph_text")));
+					groups.push_back(g);
+				}
+				if (a.wired.has_value()) groups.push_back({seg_label("wired"), seg_value(floating_humanizer(*a.wired, true))});
+				if (a.app_mem.has_value()) groups.push_back({seg_label("app"), seg_value(floating_humanizer(*a.app_mem, true))});
+				out += Mv::to(row_y + 3, row_x) + build_row("Mem", groups, width);
+			}
+
+			//? Row 5: thermal pressure and battery health
+			if (rows >= 5) {
+				vector<vector<Seg>> groups;
+				if (a.thermal_level.has_value()) {
+					const int lvl = *a.thermal_level;
+					groups.push_back({seg_value(Apple::thermal_name(lvl), level_color(lvl * 33))});
+				}
+				else groups.push_back({seg_na()});
+				if (a.has_battery) {
+					groups.push_back({seg_label("battery health"), a.battery_health.has_value() ? seg_value(to_string(*a.battery_health) + "%") : seg_na()});
+					groups.push_back({seg_label("cycles"), a.battery_cycles.has_value() ? seg_value(to_string(*a.battery_cycles)) : seg_na()});
+				}
+				out += Mv::to(row_y + 4, row_x) + build_row("Thermal", groups, width);
+			}
+			return out;
+		}
+	}
+#endif
 
     string draw(
 		const cpu_info& cpu,
@@ -629,7 +765,9 @@ namespace Cpu {
 			out += Mv::to(button_y, x + 16) + title_left + Theme::c("hi_fg") + Fx::b + 'p' + Theme::c("title") + "reset "
 				+ (!Config::current_preset.has_value() ? "*" : to_string(Config::current_preset.value())) + Fx::ub + title_right;
 			Input::mouse_mappings["p"] = {button_y, x + 17, 1, 8};
-			const string update = to_string(Config::getI("update_ms")) + "ms";
+			//? btop-olivia: show the effective interval, with the reason when adaptive refresh changed it
+			const string reason = Olivia::refresh_reason();
+			const string update = to_string(Olivia::effective_update_ms()) + "ms" + (reason.empty() ? "" : " " + reason);
 			fmt::format_to(std::back_inserter(out), "{}{}{}{}{}{}{}{}{}{}{}",
 				Mv::to(button_y, x + width - update.size() - 8), title_left, Fx::b, Theme::c(is_proc_focused_and_in_tree ? "inactive_fg" : "hi_fg"), "- ",
 				Theme::c(is_proc_focused_and_in_tree ? "inactive_fg" : "title"), update,
@@ -897,7 +1035,7 @@ namespace Cpu {
 			throw std::runtime_error("graphs, clock, meter : " + string{e.what()});
 		}
 
-		int max_row = b_height - 3; // Subtracting one extra row for the load average (and power if enabled)
+		int max_row = b_height - 3 - apple_rows; // Subtracting one extra row for the load average (and power if enabled)
 		int n_gpus_to_show = 0;
 	#ifdef GPU_SUPPORT
 		n_gpus_to_show = show_gpu ? (gpus.size() - (gpu_always ? 0 : Gpu::shown)) : 0;
@@ -959,7 +1097,7 @@ namespace Cpu {
 
 		//? Load average
 		if (cy < b_height - 1 and cc <= b_columns) {
-			cy = b_height - 2 - n_gpus_to_show;
+			cy = b_height - 2 - n_gpus_to_show - apple_rows;
 
 			string load_avg_pre = "Load avg:";
 			string load_avg;
@@ -1018,6 +1156,12 @@ namespace Cpu {
 				if (cy > b_height - 1) break;
 			}
 		}
+	#endif
+
+	#if defined(__APPLE__)
+		//? btop-olivia: Apple Silicon details at the bottom of the info box
+		if (apple_rows > 0)
+			out += apple_rows_draw(b_x + 1, b_y + b_height - 1 - apple_rows, b_width - 2, apple_rows, redraw);
 	#endif
 
 		redraw = false;
@@ -2352,10 +2496,17 @@ namespace Draw {
 			if (b_column_size == 0) b_width = (8 + 6 * show_temp) * b_columns + 1;
 		#ifdef GPU_SUPPORT
 			//gpus_extra_height = max(0, gpus_extra_height - 1);
-			b_height = min(height - 2, (int)ceil((double)Shared::coreCount / b_columns) + 4 + gpus_extra_height);
+			const int b_base_height = (int)ceil((double)Shared::coreCount / b_columns) + 4 + gpus_extra_height;
 		#else
-			b_height = min(height - 2, (int)ceil((double)Shared::coreCount / b_columns) + 4);
+			const int b_base_height = (int)ceil((double)Shared::coreCount / b_columns) + 4;
 		#endif
+			//? btop-olivia: up to 5 Apple Silicon rows, only when the box has room for them
+			apple_rows = 0;
+		#if defined(__APPLE__)
+			if (Config::getB("show_apple_silicon") and Apple::is_apple_silicon())
+				apple_rows = std::clamp(height - 2 - b_base_height, 0, 5);
+		#endif
+			b_height = min(height - 2, b_base_height + apple_rows);
 
 			b_x = x + width - b_width - 1;
 			b_y = y + ceil((double)(height - 2) / 2) - ceil((double)b_height / 2) + 1;
